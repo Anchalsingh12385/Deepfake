@@ -1,0 +1,20 @@
+# Virtual env
+newenv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Large binaries
+*.dll
+*.exe
+*.pyd
+*.lib
+
+# ffmpeg
+ffmpeg/
+
+# OS files
+.DS_Store
