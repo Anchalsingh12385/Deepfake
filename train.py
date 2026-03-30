@@ -2,7 +2,8 @@ import os
 import numpy as np
 import tensorflow as tf
 from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense, Dropout
+from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense, Dropout, BatchNormalization, GlobalAveragePooling2D
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, confusion_matrix
 import matplotlib.pyplot as plt
@@ -29,16 +30,16 @@ def load_data():
             if filename.endswith('.wav'):
                 file_path = os.path.join(REAL_DIR, filename)
                 
-                # 1. Original features
-                feature = process_file(file_path, augment=False)
-                if feature is not None:
-                    X.append(feature)
+                # 1. Original features (extracts all 4s windows from the file)
+                features = process_file(file_path, augment=False)
+                for f in features:
+                    X.append(f)
                     y.append(0)
                     
                 # 2. Augmented features
-                feature_aug = process_file(file_path, augment=True)
-                if feature_aug is not None:
-                    X.append(feature_aug)
+                features_aug = process_file(file_path, augment=True)
+                for f in features_aug:
+                    X.append(f)
                     y.append(0)
     else:
         print(f"Warning: {REAL_DIR} not found. Ensure dataset structure is correct.")
@@ -50,49 +51,56 @@ def load_data():
             if filename.endswith('.wav'):
                 file_path = os.path.join(FAKE_DIR, filename)
                 
-                # 1. Original features
-                feature = process_file(file_path, augment=False)
-                if feature is not None:
-                    X.append(feature)
+                # Original features
+                features = process_file(file_path, augment=False)
+                for f in features:
+                    X.append(f)
                     y.append(1)
                     
-                # 2. Augmented features
-                feature_aug = process_file(file_path, augment=True)
-                if feature_aug is not None:
-                    X.append(feature_aug)
+                # Augmented features
+                features_aug = process_file(file_path, augment=True)
+                for f in features_aug:
+                    X.append(f)
                     y.append(1)
     else:
         print(f"Warning: {FAKE_DIR} not found. Ensure dataset structure is correct.")
 
     return np.array(X), np.array(y)
 
-def build_model(input_shape=(128, 128, 1)):
+def build_advanced_model(input_shape=(128, 128, 1)):
     """
-    Build CNN model with 3 Conv2D layers, ReLU, MaxPooling, Dense, Dropout, Sigmoid.
+    State-of-the-art Deepfake Detection Model using Chunk Aggregation Pipeline.
     """
     model = Sequential([
-        # 1st Convolutional Layer
+        # 1st Convolutional Block
         Conv2D(32, (3, 3), activation='relu', input_shape=input_shape),
+        BatchNormalization(),
         MaxPooling2D((2, 2)),
+        Dropout(0.2),
         
-        # 2nd Convolutional Layer
+        # 2nd Convolutional Block
         Conv2D(64, (3, 3), activation='relu'),
+        BatchNormalization(),
         MaxPooling2D((2, 2)),
+        Dropout(0.2),
         
-        # 3rd Convolutional Layer
+        # 3rd Convolutional Block
         Conv2D(128, (3, 3), activation='relu'),
+        BatchNormalization(),
         MaxPooling2D((2, 2)),
-        
-        # Flattening layer
-        Flatten(),
-        
-        # Fully connected Dense Layers
-        Dense(128, activation='relu'),
-        Dropout(0.5), # Regularization to prevent overfitting
-        Dense(64, activation='relu'),
         Dropout(0.3),
         
-        # Final Output Layer for binary classification (Real vs Fake)
+        # 4th Convolutional Block
+        Conv2D(128, (3, 3), activation='relu'),
+        BatchNormalization(),
+        MaxPooling2D((2, 2)),
+        
+        # Global Average Pooling perfectly mitigates localized frequency variance
+        GlobalAveragePooling2D(),
+        
+        # Deep Classifier Layer
+        Dense(64, activation='relu'),
+        Dropout(0.4),
         Dense(1, activation='sigmoid')
     ])
     
@@ -121,7 +129,7 @@ def plot_history(history):
     plt.plot(epochs, acc, 'bo-', label='Training accuracy')
     if val_acc:
         plt.plot(epochs, val_acc, 'go-', label='Validation accuracy')
-    plt.title('Training and Validation Accuracy')
+    plt.title('Training & Validation Accuracy')
     plt.xlabel('Epochs')
     plt.ylabel('Accuracy')
     plt.legend()
@@ -131,7 +139,7 @@ def plot_history(history):
     plt.plot(epochs, loss, 'ro-', label='Training loss')
     if val_loss:
         plt.plot(epochs, val_loss, 'yo-', label='Validation loss')
-    plt.title('Training and Validation Loss')
+    plt.title('Training & Validation Loss')
     plt.xlabel('Epochs')
     plt.ylabel('Loss')
     plt.legend()
@@ -141,42 +149,45 @@ def plot_history(history):
     print("Training plots saved as 'training_result.png'")
 
 def main():
-    # 1. Load data
-    print("--- Starting Data Prep ---")
+    print("--- Starting Data Prep (CHUNK EXTRACTION) ---")
     X, y = load_data()
     if len(X) == 0:
         print("No valid audio data found. Please place .wav files in dataset/real and dataset/fake.")
         return
         
-    print(f"Total processed samples (including augmentation): {len(X)}")
+    print(f"Total processed frame SECONDS generated (Chunks): {len(X)}")
     
     # Reshape features for CNN input: (samples, x, y, channels)
     X = X[..., np.newaxis] 
     
-    # 2. Train/validation split (80% training, 20% validation)
     try:
         X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.2, random_state=42)
     except ValueError as e:
         print(f"Error during split: {e}")
-        print("Make sure you have enough original audio files! Data split requires at least 2 distinct files in total.")
         return
         
-    # 3. Build model
-    model = build_model()
+    # Build Model
+    model = build_advanced_model()
     model.summary()
     
-    # 4. Train model
-    print("--- Starting Model Training ---")
-    epochs = 15  # Easily adjustable based on dataset size
+    print("--- Starting Advanced Model Training Architecture ---")
+    # Increase base epochs. EarlyStopping will handle ending it prematurely if needed.
+    epochs = 40
     batch_size = 32
+    
+    # Advanced Callbacks dynamically tune hyper parameters
+    callbacks = [
+        EarlyStopping(monitor='val_loss', patience=6, restore_best_weights=True, verbose=1),
+        ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=3, min_lr=1e-5, verbose=1)
+    ]
     
     history = model.fit(X_train, y_train, 
                         validation_data=(X_val, y_val), 
                         epochs=epochs, 
-                        batch_size=batch_size)
+                        batch_size=batch_size,
+                        callbacks=callbacks)
                         
-    # 5. Evaluate the model
-    print("--- Evaluating Model ---")
+    print("--- Evaluating Optimal Weights ---")
     y_pred_prob = model.predict(X_val)
     y_pred = (y_pred_prob > 0.5).astype(int)
     
@@ -187,7 +198,6 @@ def main():
     print("Confusion Matrix:")
     print(cm)
     
-    # 6. Generate plots and save the model
     plot_history(history)
     model.save(MODEL_SAVE_PATH)
     print(f"Model successfully saved to '{MODEL_SAVE_PATH}'")

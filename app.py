@@ -113,9 +113,9 @@ else:
                 tmp_file.write(uploaded_file.read())
                 tmp_file_path = tmp_file.name
                 
-            with st.spinner("Extracting Log-Mel Spectrogram and Running CNN..."):
+            with st.spinner("Extracting Advanced Spectrogram features and Running CNN..."):
                 # Run the prediction
-                label, confidence = predict_audio(tmp_file_path, model)
+                label, confidence, chunks_analyzed = predict_audio(tmp_file_path, model)
                 
             # Clean up temporary file
             os.remove(tmp_file_path)
@@ -130,6 +130,7 @@ else:
                 </div>
                 """, unsafe_allow_html=True)
                 st.warning("⚠️ This audio exhibits artificial characteristics and is likely a deepfake.")
+                st.info(f"🧠 Advanced Analysis Details: The CNN extracted and analyzed {chunks_analyzed} distinct 4-second overlapping spectrogram features across the full length of this audio track.")
                 
             elif label == "Real":
                 st.markdown(f"""
@@ -139,6 +140,7 @@ else:
                 </div>
                 """, unsafe_allow_html=True)
                 st.success("✅ This audio matches the spectral patterns of authentic human speech.")
+                st.info(f"🧠 Advanced Analysis Details: The CNN extracted and analyzed {chunks_analyzed} distinct 4-second overlapping spectrogram features across the full length of this audio track.")
                 
             else:
                 st.error("❌ Error analyzing the audio file. Please ensure it's a valid WAV format.")

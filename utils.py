@@ -35,9 +35,10 @@ def pitch_shift(data, sr=16000, n_steps=2):
     """
     return librosa.effects.pitch_shift(y=data, sr=sr, n_steps=n_steps)
 
-def extract_log_mel_spectrogram(y, sr=16000, max_pad_len=128):
+def extract_log_mel_spectrogram_chunks(y, sr=16000, max_pad_len=128):
     """
-    Convert audio to Log-Mel Spectrogram (128x128).
+    Convert audio to Log-Mel Spectrogram chunks (128x128).
+    Returns a list of matrices representing overlapping audio frames.
     """
     # Create mel spectrogram
     mel = librosa.feature.melspectrogram(y=y, sr=sr, n_mels=128)
@@ -45,28 +46,37 @@ def extract_log_mel_spectrogram(y, sr=16000, max_pad_len=128):
     # Convert to log scale
     log_mel = librosa.power_to_db(mel)
     
-    # Padding or truncating to ensure 128x128 shape
+    # Fixed Normalization
+    log_mel = (log_mel + 80.0) / 80.0
+    log_mel = np.clip(log_mel, 0.0, 1.0)
+    
+    chunks = []
+    
     if log_mel.shape[1] < max_pad_len:
+        # Pad short clips to 128 frames
         pad_width = max_pad_len - log_mel.shape[1]
-        log_mel = np.pad(log_mel, pad_width=((0, 0), (0, pad_width)), mode='constant')
+        pad_val = 0.0 # Since it's scaled 0-1, 0 is the silence floor
+        padded = np.pad(log_mel, pad_width=((0, 0), (0, pad_width)), mode='constant', constant_values=pad_val)
+        chunks.append(padded)
     else:
-        log_mel = log_mel[:, :max_pad_len]
-        
-    # Normalize spectrogram data (Min-Max normalization) to 0-1 range
-    min_val = np.min(log_mel)
-    max_val = np.max(log_mel)
-    if max_val - min_val > 0:
-        log_mel = (log_mel - min_val) / (max_val - min_val)
-        
-    return log_mel
+        # Extract overlapping sequences of 128 frames (approx 4 seconds each)
+        step = max_pad_len // 2
+        for start in range(0, log_mel.shape[1] - max_pad_len + 1, step):
+            chunks.append(log_mel[:, start:start + max_pad_len])
+            
+        # Catch leftover data frame at the end
+        if log_mel.shape[1] % step != 0:
+            chunks.append(log_mel[:, -max_pad_len:])
+            
+    return chunks
 
 def process_file(file_path, augment=False):
     """
-    Complete pipeline to process a single file and return its normalized spectrogram.
+    Complete pipeline to process a single file and return its normalized spectrogram CHUNKS.
     """
     y = load_and_preprocess_audio(file_path)
-    if y is None:
-        return None
+    if y is None or len(y) == 0:
+        return []
         
     if augment:
         # Randomly choose an augmentation (None, Noise, or Pitch)
@@ -76,4 +86,4 @@ def process_file(file_path, augment=False):
         elif aug_type == 'pitch':
             y = pitch_shift(y)
             
-    return extract_log_mel_spectrogram(y)
+    return extract_log_mel_spectrogram_chunks(y)
